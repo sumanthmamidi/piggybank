@@ -9,7 +9,10 @@ Everything below is ready except the steps marked **you**, which need your Googl
 |---|---|
 | App bundle to upload (`.aab`) | GitHub → Actions → latest "Build APK" run → Artifacts, or `./gradlew :androidApp:bundleRelease` → `androidApp/build/outputs/bundle/release/` |
 | Target API 36 (required for Play since 31 Aug 2026) | `gradle/libs.versions.toml` |
-| Privacy policy page | [docs/privacy-policy.html](privacy-policy.html) (needs a public URL, see step 2) |
+| Privacy policy | https://sumanthmamidi.github.io/piggybank/privacy-policy.html ([source](privacy-policy.html)) |
+| Data deletion page | https://sumanthmamidi.github.io/piggybank/delete-data.html ([source](delete-data.html)) |
+| App website | https://sumanthmamidi.github.io/piggybank/ |
+| Release notes | [docs/RELEASE_NOTES.md](RELEASE_NOTES.md) |
 | App icon 512×512 | [branding/logo-512.png](../branding/logo-512.png) |
 | Feature graphic 1024×500 | [branding/play-feature-graphic.png](../branding/play-feature-graphic.png) |
 | Listing text, form answers | below |
@@ -23,11 +26,15 @@ amounts that aren't your real ones, since they become public on the listing.
 2. Choose a **Personal** account. Pay the one-time US$25 fee and complete identity verification (government ID).
    This can take a few days.
 
-## 2. Publish the privacy policy (you)
+## 2. Privacy policy and data deletion pages
 
-Play needs a public URL. Replace `CONTACT_EMAIL` in `docs/privacy-policy.html` with the address you want shown publicly
-(the same one as your Play developer contact), then host it anywhere public, for example a public GitHub Gist or
-Google Sites page. GitHub Pages won't work from this repo while it's private on a free plan.
+Hosted by GitHub Pages from the `docs/` folder on `main`, so they update with every push:
+
+- Privacy policy: https://sumanthmamidi.github.io/piggybank/privacy-policy.html
+- Delete your data: https://sumanthmamidi.github.io/piggybank/delete-data.html
+- Contact email shown on both: sumanth.mp@gmail.com (use the same as the Play developer contact).
+
+If the policy changes, update its effective date.
 
 ## 3. Create the app (you)
 
@@ -57,7 +64,7 @@ Test users (up to 100), or they'll see "Access blocked" when connecting Drive.
 
 ## 6. App content (Policy → App content)
 
-**Privacy policy:** the URL from step 2.
+**Privacy policy:** https://sumanthmamidi.github.io/piggybank/privacy-policy.html
 
 **Ads:** No, my app does not contain ads.
 
@@ -82,8 +89,9 @@ Expected result: Everyone / 3+.
 
 - Does your app collect or share any of the required user data types? **Yes**
 - Is all user data encrypted in transit? **Yes** (only the Drive upload goes over the network, via HTTPS)
-- Do you provide a way for users to request that their data be deleted? **Yes** (uninstall deletes it; Drive backup
-  is deleted from Drive's Manage apps; explained in the privacy policy)
+- Do you provide a way for users to request that their data be deleted? **Yes**. Delete data URL:
+  https://sumanthmamidi.github.io/piggybank/delete-data.html (uninstall or Clear storage deletes it; the Drive backup
+  is deleted from Drive's Manage apps). PiggyBank has no accounts, so the account-deletion question doesn't apply.
 
 Data types — declare these as **collected**, **not shared**, **optional**, purpose **App functionality** (and
 **Backup** wording in the notes if asked):
@@ -173,12 +181,12 @@ in a hidden folder only PiggyBank can open.
 
 **Graphics:** icon `branding/logo-512.png`, feature graphic `branding/play-feature-graphic.png`, 2–8 phone screenshots.
 
-**Category:** Finance. **Contact email:** your public contact address.
+**Category:** Finance. **Contact email:** sumanth.mp@gmail.com. **Website:** https://sumanthmamidi.github.io/piggybank/
 
 ## 8. Internal testing release
 
 1. Testing → **Internal testing** → Testers tab → create an email list with your testers' Gmail addresses (up to 100).
-2. Releases → **Create new release** → upload `PiggyBank-0.4.N.aab` → release name e.g. `0.4.N` → notes → **Save** →
+2. Releases → **Create new release** → upload `PiggyBank-0.4.N.aab` → release name e.g. `0.4.N` → notes from [RELEASE_NOTES.md](RELEASE_NOTES.md) → **Save** →
    **Review release** → **Start rollout to Internal testing**.
 3. Copy the **opt-in link** from the Testers tab and send it to testers. They open it, accept, and install from Play.
 
