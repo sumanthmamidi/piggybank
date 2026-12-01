@@ -13,8 +13,8 @@ Everything below is ready except the steps marked **you**, which need your Googl
 | Data deletion page | https://sumanthmamidi.github.io/piggybank/delete-data.html ([source](delete-data.html)) |
 | App website | https://sumanthmamidi.github.io/piggybank/ |
 | Release notes | [docs/RELEASE_NOTES.md](RELEASE_NOTES.md) |
-| App icon 512×512 | [branding/logo-512.png](../branding/logo-512.png) |
-| Feature graphic 1024×500 | [branding/play-feature-graphic.png](../branding/play-feature-graphic.png) |
+| App icon 512×512 | [branding/play/icon-512.png](../branding/play/icon-512.png) |
+| Feature graphic 1024×500 | [branding/play/feature-graphic-1024x500.png](../branding/play/feature-graphic-1024x500.png) |
 | Listing text, form answers | below |
 
 Still missing: **phone screenshots** (at least 2). Take them from your phone, ideally from a fresh install or with
@@ -179,7 +179,7 @@ The only thing that ever leaves your phone is the optional backup to your own Go
 in a hidden folder only PiggyBank can open.
 ```
 
-**Graphics:** icon `branding/logo-512.png`, feature graphic `branding/play-feature-graphic.png`, 2–8 phone screenshots.
+**Graphics:** icon `branding/play/icon-512.png`, feature graphic `branding/play/feature-graphic-1024x500.png` (both square-edged and opaque, as Play requires), 2–8 phone screenshots.
 
 **Category:** Finance. **Contact email:** sumanth.mp@gmail.com. **Website:** https://sumanthmamidi.github.io/piggybank/
 
