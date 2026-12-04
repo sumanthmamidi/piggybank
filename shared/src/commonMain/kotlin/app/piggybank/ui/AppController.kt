@@ -104,7 +104,10 @@ data class TxnItem(
     val dayHeader: String? = null,
 )
 
-data class ReviewTxn(val id: Long, val amount: String, val whenLabel: String, val fromLabel: String?, val body: String?)
+data class ReviewTxn(
+    val id: Long, val amount: String, val whenLabel: String, val fromLabel: String?, val body: String?,
+    val place: app.piggybank.place.Place? = null,
+)
 
 data class DuplicateHint(val txnId: Long, val otherId: Long, val label: String)
 
@@ -450,6 +453,7 @@ class AppController(
 
     fun requestPlaceAccess() = platform.requestPlaceAccess()
     fun openMap(t: TxnItem) { t.place?.let { platform.openMap(it.lat, it.lon, t.title) } }
+    fun openMap(p: app.piggybank.place.Place, label: String) = platform.openMap(p.lat, p.lon, label)
     fun removePlace(id: Long) = act { places.remove(id) }
 
     fun notAPayment(group: ReviewGroup) = act { group.txns.forEach { review.notAPayment(it.id) } }
@@ -673,6 +677,7 @@ class AppController(
                 r.id to DuplicateHint(r.id, o.id, "Same as ${o.counterparty_raw ?: "a payment"} ${o.home_amount_minor?.let { Money(it, home).format(compact = true) } ?: ""} at ${clock(o.occurred_at, zone)}?")
             }
         }.toMap() else emptyMap()
+        val placeMap = places.placesFor(rows.map { it.id })
 
         return rows.groupBy { r ->
             // Foreign payments get their own card per currency, so one rate covers the whole card.
@@ -713,6 +718,7 @@ class AppController(
                         // B7b: an older payment showing up in today's review says which day it belongs to.
                         fromLabel = if (showFrom && d < today) "From ${d.dayOfMonth} ${MONTHS[d.monthNumber - 1]}" else null,
                         body = it.body,
+                        place = placeMap[it.id],
                     )
                 },
                 kind = first.suggested_kind ?: first.kind,

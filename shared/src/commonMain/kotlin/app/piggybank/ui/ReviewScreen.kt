@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -134,6 +135,7 @@ private fun CardStack(groups: List<ReviewGroup>, s: UiState, c: AppController, e
         onDuplicate = { c.markDuplicate(it) },
         onSeparate = { c.separatePayments(it) },
         onAddCategory = c::addCategory,
+        onOpenMap = { place -> c.openMap(place, current.title) },
     )
 }
 
@@ -152,6 +154,7 @@ private fun ReviewCard(
     onDuplicate: (DuplicateHint) -> Unit,
     onSeparate: (DuplicateHint) -> Unit,
     onAddCategory: (name: String, topLevel: String, needWant: String?, onAdded: (Long?) -> Unit) -> Unit,
+    onOpenMap: (app.piggybank.place.Place) -> Unit,
 ) {
     var adding by remember(g.key) { mutableStateOf<String?>(null) } // top level of the category being added
     var kind by remember(g.key) { mutableStateOf(g.kind) }
@@ -174,9 +177,33 @@ private fun ReviewCard(
         if (g.txns.size > 1) {
             Column(Modifier.background(Piggy.Ground, RoundedCornerShape(10.dp)).padding(8.dp)) {
                 g.txns.take(4).forEach { t ->
-                    Row { Text(t.whenLabel, color = Piggy.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(t.amount, fontSize = 13.sp, color = Piggy.Ink) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.whenLabel, color = Piggy.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        // Tap the pin to see where this one was paid.
+                        t.place?.let { p ->
+                            Row(Modifier.clickable { onOpenMap(p) }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PiggyIcon(PiggyIcons.Pin, Piggy.Accent, 14.dp)
+                                Text(" Map", color = Piggy.Accent, fontSize = 13.sp)
+                            }
+                        }
+                        Text(t.amount, fontSize = 13.sp, color = Piggy.Ink)
+                    }
                 }
                 if (g.txns.size > 4) Text("and ${g.txns.size - 4} more", color = Piggy.Muted, fontSize = 13.sp)
+            }
+        } else g.txns.first().place?.let { p ->
+            // Where the phone was when the SMS arrived: often enough to recall an unclear payee.
+            Row(
+                Modifier.fillMaxWidth().background(Piggy.Ground, RoundedCornerShape(10.dp)).clickable { onOpenMap(p) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PiggyIcon(PiggyIcons.Pin, Piggy.Accent, 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Saved where you paid", color = Piggy.Ink, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    p.accuracyM?.let { Text("Within ${it.toInt()} m", color = Piggy.Muted, fontSize = 12.sp) }
+                }
+                Text("Open in Maps", color = Piggy.Accent, fontSize = 14.sp)
             }
         }
 
