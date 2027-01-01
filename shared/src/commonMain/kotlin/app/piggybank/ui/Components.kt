@@ -44,6 +44,8 @@ fun Title(text: String, sub: String? = null) {
 
 /** Set by [App]: opens Settings. Every tab's title shows the gear. */
 val LocalOpenSettings = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+/** Opens one Settings page directly, e.g. Card bill rules from the Cards page. */
+val LocalOpenSettingsPage = androidx.compose.runtime.staticCompositionLocalOf<((SettingsPage) -> Unit)?> { null }
 
 @Composable
 fun SettingsButton() {

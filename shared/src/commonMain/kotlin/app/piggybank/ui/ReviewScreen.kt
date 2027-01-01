@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -46,6 +47,10 @@ import app.piggybank.sms.SmsIngestor
 fun ReviewScreen(s: UiState, c: AppController, section: Int, onSection: (Int) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Close your day", if (s.streak > 0) "${s.streak}-day streak" else "One card per payee. Tag once, and it's remembered.")
+        if (s.cardsNew.isNotEmpty()) {
+            Section("New card bills (${s.cardsNew.size})")
+            s.cardsNew.forEach { NewCardBill(it, c) }
+        }
         Segments(
             listOf("Today ${s.queueCount}", "Catch-up ${s.catchUpCount}", "SMS ${s.candidates.size}"),
             section, onSection,
@@ -339,4 +344,32 @@ private fun Candidates(s: UiState, c: AppController) {
         }
     }
     if (s.candidates.size > 60) Text("Showing the newest 60 of ${s.candidates.size}.", color = Piggy.Muted)
+}
+
+/** A card seen in bill SMS for the first time: the user says whether to track it before it shows on Cards. */
+@Composable
+private fun NewCardBill(b: CardBillUi, c: AppController) {
+    var name by remember(b.key) { mutableStateOf("") }
+    val from = b.messages.map { it.label.substringAfterLast(" · ") }.distinct().joinToString(", ")
+    PiggyCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NEW CARD BILL", color = Piggy.Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text(b.card, fontWeight = FontWeight.Bold, color = Piggy.Ink, fontSize = 18.sp)
+                Text(listOfNotNull(b.dueLabel, b.total?.let { "Total $it" }).joinToString(" · "), color = Piggy.Muted)
+            }
+            StatusChip(b)
+        }
+        Text("Read from SMS by $from. Track this card's bills on the Cards page, with reminders?",
+            color = Piggy.Muted, style = MaterialTheme.typography.bodySmall)
+        SmsToggle(b)
+        OutlinedTextField(name, { if (it.length <= 30) name = it }, label = { Text("Name (optional)") },
+            placeholder = { Text(b.card) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("Track this card", Modifier.weight(1f)) { c.trackCard(b.key, name) }
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { c.ignoreCard(b.key) }) { Text("Not my card", color = Piggy.Accent) }
+        }
+        Text("Change it later in Settings → Card bill rules.", color = Piggy.Muted, style = MaterialTheme.typography.bodySmall)
+    }
 }

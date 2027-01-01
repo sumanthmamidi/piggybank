@@ -22,6 +22,7 @@ object SmsSync {
     private const val CHUNK = 500
     private const val META_LAST_SCAN = "last_sms_scan_at"
     private const val META_HISTORY = "history_months"
+    private const val META_NOTICE_RESCAN = "card_notice_rescan"
 
     /** Set by the open screen so it refreshes when the receiver stores something. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -45,6 +46,15 @@ object SmsSync {
     fun catchUp(context: Context, db: PiggyDatabase): IngestSummary? {
         if (!hasPermission(context) || !importDone(db)) return null
         val last = db.appQueries.getMeta(META_LAST_SCAN).executeAsOneOrNull()?.toLongOrNull() ?: return null
+        // Once: read the history again for card statement notices with no amount, which older
+        // versions didn't keep. SMS already stored are skipped.
+        if (db.appQueries.getMeta(META_NOTICE_RESCAN).executeAsOneOrNull() == null) {
+            val months = db.appQueries.getMeta(META_HISTORY).executeAsOneOrNull()?.toIntOrNull() ?: 6
+            val since = Calendar.getInstance().apply { add(Calendar.MONTH, -months) }.timeInMillis
+            val result = scan(context, db, minOf(since, last - DAY_MS))
+            db.appQueries.putMeta(META_NOTICE_RESCAN, "1")
+            return result
+        }
         return scan(context, db, last - DAY_MS)
     }
 

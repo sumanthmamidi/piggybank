@@ -1,0 +1,66 @@
+-- One row per card seen in bill SMS. New cards wait for the user to confirm them in Review.
+CREATE TABLE IF NOT EXISTS card_rule (
+    card_key      TEXT    PRIMARY KEY,  -- "SBI Card|12": bank plus the last two digits
+    bank          TEXT    NOT NULL,
+    digits        TEXT,
+    name          TEXT,                 -- the user's own name for the card
+    status        TEXT    NOT NULL CHECK (status IN ('PENDING', 'TRACKED', 'IGNORED')),
+    first_seen_at INTEGER NOT NULL,
+    decided_at    INTEGER
+);
+
+selectCardRules:
+SELECT * FROM card_rule ORDER BY bank, digits;
+
+addPendingCard:
+INSERT OR IGNORE INTO card_rule(card_key, bank, digits, status, first_seen_at) VALUES (?, ?, ?, 'PENDING', ?);
+
+updateCardDigits:
+UPDATE card_rule SET digits = ? WHERE card_key = ?;
+
+decideCard:
+UPDATE card_rule SET status = :status, name = :name, decided_at = :decided_at WHERE card_key = :card_key;
+
+renameCard:
+UPDATE card_rule SET name = ? WHERE card_key = ?;
+
+-- Payment SMS the user picked for a card: SMS with the same wording (Signature: amounts, dates and
+-- numbers masked) count as a payment to that card from then on. [amount_at]: which amount in the SMS is paid.
+CREATE TABLE IF NOT EXISTS card_payment_sms (
+    signature  TEXT    PRIMARY KEY,
+    card_key   TEXT    NOT NULL,
+    sender_key TEXT    NOT NULL,
+    amount_at  INTEGER NOT NULL DEFAULT 0,
+    example    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+selectPaymentSmsRules:
+SELECT * FROM card_payment_sms ORDER BY created_at;
+
+putPaymentSmsRule:
+INSERT OR REPLACE INTO card_payment_sms(signature, card_key, sender_key, amount_at, example, created_at) VALUES (?, ?, ?, ?, ?, ?);
+
+deletePaymentSmsRule:
+DELETE FROM card_payment_sms WHERE signature = ?;
+
+-- Bill SMS the user picked for a card: SMS in the same wording are read as that card's bill, taking the
+-- amount at [amount_at] as the total and the date at [date_at] as the due date (-1: the day the SMS arrives).
+CREATE TABLE IF NOT EXISTS card_bill_sms (
+    signature  TEXT    PRIMARY KEY,
+    card_key   TEXT    NOT NULL,
+    sender_key TEXT    NOT NULL,
+    amount_at  INTEGER NOT NULL DEFAULT 0,
+    date_at    INTEGER NOT NULL DEFAULT 0,
+    example    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+selectBillSmsRules:
+SELECT * FROM card_bill_sms ORDER BY created_at;
+
+putBillSmsRule:
+INSERT OR REPLACE INTO card_bill_sms(signature, card_key, sender_key, amount_at, date_at, example, created_at) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deleteBillSmsRule:
+DELETE FROM card_bill_sms WHERE signature = ?;

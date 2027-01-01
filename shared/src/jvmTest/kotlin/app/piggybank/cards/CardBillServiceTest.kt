@@ -37,6 +37,9 @@ class CardBillServiceTest {
 
     private fun bill(key: String, today: LocalDate) = bills.bills(today).single { it.key == key }
 
+    /** Reminders ring only for cards the user tracks: confirm every card seen so far, as in Review. */
+    private fun trackAll(today: LocalDate) = bills.bills(today).forEach { bills.decide(it.key, CardStatus.TRACKED, null, 0) }
+
     // ---- Reading the SMS ----
 
     @Test fun readsEachBanksStatementWording() {
@@ -156,6 +159,7 @@ class CardBillServiceTest {
         assertEquals(7626280L, b21.paidMinor)
         // ₹47.20 short of ₹76,310 is within 1%: a credit on the card, the bill is settled.
         assertEquals(BillState.PAID, b21.state)
+        trackAll(today)
         assertEquals(emptyList(), bills.takeReminders(today))
     }
 
@@ -166,6 +170,7 @@ class CardBillServiceTest {
         val ui = cardUi(bill("SBI Card|12", today), Currency.INR)
         assertEquals("Part paid", ui.status)
         assertEquals(CardTone.DUE_SOON, ui.tone)
+        trackAll(today)
         assertEquals(emptyList(), bills.takeReminders(today))
     }
 
@@ -218,21 +223,60 @@ class CardBillServiceTest {
         assertEquals("Last bill due 24 Oct: paid", ui.previous)
     }
 
-    @Test fun cardWithoutBillSmsIsTrackedWithTheDueDayYouSet() {
-        receive("AD-HDFCBK-S", "Rs.500.00 spent on HDFC Bank Card x3379 at BLUE TOKAI CAFE on 01-11-26.", LocalDate(2026, 11, 1))
-        val key = "HDFC Bank|79"
-        assertEquals(BillState.NO_BILL, bill(key, LocalDate(2026, 11, 10)).state)
-        assertTrue(cardUi(bill(key, LocalDate(2026, 11, 10)), Currency.INR).needsDueDay)
+    // ---- Statement SMS with no amount or due date ----
 
-        bills.setDueDay(key, 15)
-        val open = bill(key, LocalDate(2026, 11, 10))
-        assertEquals(LocalDate(2026, 11, 15), open.dueDate)
-        assertEquals(BillState.OPEN, open.state)
+    private val notice = "Hi, bill for your RBL Bank Credit Card (XX58), dated 20/08/26 has been sent to your email ID. View your statement here : https://example.in/x"
 
-        receive("AD-HDFCBK-S", "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 4000.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 3379 ON 12-11-2026.", LocalDate(2026, 11, 12))
-        assertEquals(BillState.PAID, bill(key, LocalDate(2026, 11, 13)).state)
-        // Ten days past the due date, the next month's bill is shown.
-        assertEquals(LocalDate(2026, 12, 15), bill(key, LocalDate(2026, 11, 26)).dueDate)
+    @Test fun aStatementWithNoAmountOrDueDateIsStillACardsBill() {
+        receive("AD-RBLCRD-S", notice, LocalDate(2026, 8, 23))
+        val b = bill("RBL Bank|58", LocalDate(2026, 8, 25))
+        assertEquals(CardStatus.PENDING, b.status) // new card: confirmed in Review like any other
+        assertEquals(BillState.OPEN, b.state)
+        assertNull(b.dueDate)
+        assertNull(b.totalMinor)
+        assertEquals(LocalDate(2026, 8, 20), b.cycleDate) // the date it's "dated", not the day it came
+        val ui = cardUi(b, Currency.INR)
+        assertEquals("Statement 20 Aug · no amount or due date in the SMS", ui.dueLabel)
+        assertEquals("No payment yet", ui.status)
+        bills.decide(b.key, CardStatus.TRACKED, null, 0)
+        assertEquals(emptyList(), bills.takeReminders(LocalDate(2026, 9, 30))) // no due date, no alarm
+    }
+
+    @Test fun theBanksPaymentSmsMarksSuchABillPaid() {
+        receive("AD-RBLCRD-S", notice, LocalDate(2026, 8, 23))
+        receive("AD-RBLBNK-S", "Payment of INR 4210.00 received on RBL Bank Credit Card XX58 on 01-09-2026, Avl Limit INR 30000.00.", LocalDate(2026, 9, 1))
+        val b = bill("RBL Bank|58", LocalDate(2026, 9, 2))
+        assertEquals(BillState.PAID, b.state)
+        assertEquals(421000L, b.paidMinor)
+        assertEquals("Paid", cardUi(b, Currency.INR).status)
+    }
+
+    @Test fun aNoticeAndTheReminderWithTheDueDateAreOneBill() {
+        receive("AD-RBLCRD-S", notice, LocalDate(2026, 8, 23))
+        receive("AD-RBLCRD-S", "Total amt of Rs.5310 is due by 09/09/26 on RBL Bank Credit Card (xxxx58). Pls Pay at https://example.in/y", LocalDate(2026, 9, 3))
+        val b = bill("RBL Bank|58", LocalDate(2026, 9, 4))
+        assertEquals(LocalDate(2026, 9, 9), b.dueDate)
+        assertEquals(531000L, b.totalMinor)
+        assertEquals(emptyList(), b.history)
+        assertEquals(2, b.messages.size)
+    }
+
+    @Test fun aNoticeWithNoAmountIsKeptButOtherSmsWithoutMoneyAreNot() {
+        receive("AD-RBLCRD-S", notice, LocalDate(2026, 8, 23))
+        receive("VM-POWERB-S", "Your electricity bill for August has been generated. View it in the app.", LocalDate(2026, 8, 23))
+        receive("VM-FRIEND-S", "See you at 7 tonight", LocalDate(2026, 8, 23))
+        assertEquals(listOf(notice), db.smsQueries.searchSms("").executeAsList().map { it.body })
+        assertEquals(0L, db.smsQueries.countCandidatesBetween(0, Long.MAX_VALUE).executeAsOne()) // not a payment to tag
+    }
+
+    @Test fun onlyAStatementThatIsOutCountsWithoutAnAmount() {
+        assertNotNull(CardBillParser.bill("VM-AXISBK-S", "Your Axis Bank Credit Card statement for XX58 is generated. View it in the app.", LocalDate(2026, 8, 23)))
+        // From the bank only: a bill app repeating it isn't another card.
+        assertNull(CardBillParser.bill("JD-CREDIN-S", "Your credit card bill for YES Bank XXXX-4458 has been generated. Tap to pay.", LocalDate(2026, 8, 23)))
+        assertNotNull(CardBillParser.bill("VD-HDFCBK-S", "Statement Generated: For HDFC Bank Credit Card XX2958. View: https://example.in/s", LocalDate(2026, 12, 16)))
+        assertNull(CardBillParser.bill("VM-ABCBNK-S", "OTP 123456 to view your ABC Bank Credit Card statement sent to you. Do not share.", LocalDate(2026, 8, 23)))
+        assertNull(CardBillParser.bill("VM-ABCBNK-S", "Pay your ABC Bank Credit Card outstanding in easy EMIs. Apply now.", LocalDate(2026, 8, 23)))
+        assertNull(CardBillParser.bill("VM-ABCBNK-S", "Rs.500 spent on ABC Bank Credit Card XX58 at SHOP. Statement will be generated on 20th.", LocalDate(2026, 8, 23)))
     }
 
     // ---- History and the real SMS ----
@@ -273,6 +317,7 @@ class CardBillServiceTest {
 
     @Test fun remindsOnTheDueDateAndOnceOverdueEachOnlyOnce() {
         receive("VM-MYSBIC-S", statement, LocalDate(2026, 11, 4))
+        trackAll(LocalDate(2026, 11, 20))
         assertEquals(emptyList(), bills.takeReminders(LocalDate(2026, 11, 20)))
 
         val due = bills.takeReminders(LocalDate(2026, 11, 24)).single()
@@ -287,6 +332,7 @@ class CardBillServiceTest {
     @Test fun paidBillsAndRemindersOffNeverRing() {
         receive("VM-MYSBIC-S", statement, LocalDate(2026, 11, 4))
         bills.remindersOn = false
+        trackAll(LocalDate(2026, 11, 24))
         assertEquals(emptyList(), bills.takeReminders(LocalDate(2026, 11, 24)))
         bills.remindersOn = true
         bills.markPaid("SBI Card|12", LocalDate(2026, 11, 24), true)

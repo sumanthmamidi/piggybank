@@ -108,3 +108,13 @@ deleteSms {
 -- Card bills: statement, reminder and "payment received" SMS mention a card or a bill (LIKE ignores ASCII case).
 selectCardSms:
 SELECT id, sender, body, received_at FROM sms_raw WHERE body LIKE '%card%' OR body LIKE '%bill%' ORDER BY received_at;
+
+selectSmsFromSender:
+SELECT id, sender, body, received_at FROM sms_raw WHERE sender LIKE '%' || ? || '%' ORDER BY received_at;
+
+selectSmsInRange:
+SELECT id, sender, body, received_at FROM sms_raw WHERE received_at >= ? AND received_at < ? ORDER BY received_at DESC;
+
+searchSms:
+SELECT id, sender, body, received_at FROM sms_raw WHERE body LIKE '%' || :query || '%' OR sender LIKE '%' || :query || '%'
+ORDER BY received_at DESC LIMIT 200;

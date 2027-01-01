@@ -111,11 +111,13 @@ data class TxnItem(
 data class CardBillUi(
     val key: String,
     val card: String,
-    /** "Due today", "Overdue by 3 days", "Paid", "Due in 5 days", "No bill SMS yet". */
+    /** "Due today", "Overdue by 3 days", "Paid", "Due in 5 days". */
     val status: String,
     val tone: CardTone,
     val dueLabel: String?,
     val dueDate: LocalDate?,
+    /** Which bill this is, for marking it paid and finding its SMS: the due date, or the statement's date. */
+    val cycle: LocalDate? = dueDate,
     val total: String?,
     val minimum: String?,
     /** "Paid ₹5,000 of ₹12,457" and similar; null when nothing was paid. */
@@ -123,8 +125,6 @@ data class CardBillUi(
     val previous: String?,
     val markedPaid: Boolean,
     val canMarkPaid: Boolean,
-    val manualDueDay: Int?,
-    val needsDueDay: Boolean,
     /** "December 2026": the History section groups by the month a bill was due. */
     val monthLabel: String = "",
     /** The real SMS, newest first. */
@@ -251,13 +251,33 @@ data class UiState(
     val cardsDue: List<CardBillUi> = emptyList(),
     /** Every other bill, newest due date first: paid, nothing due, or an older one with no payment seen. */
     val cardsHistory: List<CardBillUi> = emptyList(),
-    /** Cards with no bill SMS and no due day set. */
-    val cardsNoBill: List<CardBillUi> = emptyList(),
     /** Bills due today or overdue: a dot on the Cards tab. */
     val cardsAttention: Int = 0,
     val cardReminders: Boolean = true,
     val notificationsAllowed: Boolean = true,
+    /** Cards seen in bill SMS for the first time: the user confirms each in Review before it's tracked. */
+    val cardsNew: List<CardBillUi> = emptyList(),
+    /** The user's cards and the SMS they picked, for the rules page. */
+    val cardRules: List<CardRuleUi> = emptyList(),
+    val cardPaymentRules: List<PaymentRuleUi> = emptyList(),
+    /** Once, the first time bills are due and reminders are off or can't show: ask the user to turn them on. */
+    val cardNudge: Boolean = false,
 )
+
+/** The user searching for a bill's SMS: its statement ([SmsKind.BILL]) or its payment ([SmsKind.PAYMENT]). */
+data class SmsPickerUi(
+    val kind: app.piggybank.cards.SmsKind, val key: String, val due: LocalDate, val card: String,
+    val query: String, val items: List<SmsPickLine>, val loading: Boolean = false,
+)
+
+/** "18 Dec 2026 · BOBONE" and the SMS, with every amount and date in it to choose from. [sameBank]: from the card's own bank. */
+data class SmsPickLine(val smsId: Long, val label: String, val body: String, val sameBank: Boolean, val amounts: List<String>, val dates: List<String>)
+
+/** A bill or payment SMS wording the user picked for a card, on the rules page. */
+data class PaymentRuleUi(val signature: String, val card: String, val example: String, val bill: Boolean = false)
+
+/** A card on the rules page. */
+data class CardRuleUi(val key: String, val card: String, val name: String?, val status: app.piggybank.cards.CardStatus)
 
 /**
  * Holds the screen state and runs every action off the main thread, one at a time.
@@ -271,6 +291,11 @@ class AppController(
 ) {
     var state by mutableStateOf<UiState?>(null)
         private set
+
+    /** Open while the user searches for a bill's statement or payment SMS. */
+    var smsPicker by mutableStateOf<SmsPickerUi?>(null)
+        private set
+    private var pickerJob: kotlinx.coroutines.Job? = null
 
     private val lock = Mutex()
     private var syncing = false
@@ -498,12 +523,68 @@ class AppController(
     // ---- Card bills ----
 
     fun markBillPaid(key: String, due: LocalDate, paid: Boolean) = act { cardBills.markPaid(key, due, paid) }
-    fun setCardDueDay(key: String, day: Int?) = act { cardBills.setDueDay(key, day) }
     fun setCardReminders(on: Boolean) {
         act { cardBills.remindersOn = on }
         if (on && !platform.notificationsAllowed) platform.requestNotifications()
     }
     fun requestNotifications() = platform.requestNotifications()
+    /** From the nudge: reminders on (Android asks for notifications if needed), and the nudge doesn't come back. */
+    fun turnOnCardReminders() {
+        setCardReminders(true)
+        dismissCardNudge()
+    }
+    fun dismissCardNudge() = act { db.appQueries.putSetting(CARD_NUDGE, "1") }
+
+    /** From Review or the rules page: track this card's bills, under the user's name for it if they gave one. */
+    fun trackCard(key: String, name: String? = null) = act { cardBills.decide(key, app.piggybank.cards.CardStatus.TRACKED, name, now()) }
+    /** Not a card the user wants tracked (or not a card bill at all): its SMS are left out. */
+    fun ignoreCard(key: String) = act { cardBills.decide(key, app.piggybank.cards.CardStatus.IGNORED, cardBills.cards().firstOrNull { it.key == key }?.name, now()) }
+    /** Opens the search for this bill's statement or payment SMS, starting with the likely ones. */
+    fun openSmsPicker(kind: app.piggybank.cards.SmsKind, key: String, due: LocalDate, card: String) {
+        smsPicker = SmsPickerUi(kind, key, due, card, "", emptyList(), loading = true)
+        searchSms("")
+    }
+    /** Search every stored SMS for [query]; blank shows the likely ones again. */
+    fun searchSms(query: String) {
+        val p = smsPicker ?: return
+        smsPicker = p.copy(query = query, loading = true)
+        pickerJob?.cancel()
+        pickerJob = scope.launch {
+            if (query.isNotBlank()) kotlinx.coroutines.delay(250) // typing
+            val zone = tz()
+            val home = Currency.of(db.appQueries.getSetting("home_currency").executeAsOneOrNull() ?: "INR")
+            val found = withContext(Dispatchers.Default) {
+                lock.withLock { cardBills.smsCandidates(p.key, p.due, today(), p.kind, query) }
+            }
+            val items = found.map { c ->
+                val d = kotlinx.datetime.Instant.fromEpochMilliseconds(c.receivedAt).toLocalDateTime(zone)
+                SmsPickLine(
+                    c.smsId, "${d.dayOfMonth} ${MONTHS[d.monthNumber - 1]} ${d.year} · ${app.piggybank.sms.Signature.senderKey(c.sender)}", c.body, c.sameBank,
+                    amounts = c.amounts.map { Money(it, home).format(compact = true) },
+                    dates = c.dates.map { "${it.dayOfMonth} ${MONTHS[it.monthNumber - 1]} ${it.year}" },
+                )
+            }
+            smsPicker = smsPicker?.takeIf { it.key == p.key && it.kind == p.kind }?.copy(items = items, loading = false)
+        }
+    }
+    fun closeSmsPicker() { pickerJob?.cancel(); smsPicker = null }
+    /**
+     * This SMS is the bill's statement (its amount at [amountAt], due on the date at [dateAt], -1 for the day it
+     * arrived) or its payment. SMS worded like it are read the same way for the card from now on.
+     */
+    fun pickSms(smsId: Long, amountAt: Int, dateAt: Int) {
+        val p = smsPicker ?: return
+        closeSmsPicker()
+        act {
+            when (p.kind) {
+                app.piggybank.cards.SmsKind.BILL -> cardBills.learnBill(p.key, smsId, amountAt, dateAt, now())
+                app.piggybank.cards.SmsKind.PAYMENT -> cardBills.learnPayment(p.key, smsId, now(), amountAt)
+            }
+        }
+    }
+    fun forgetBillSms(signature: String) = act { cardBills.forgetBill(signature) }
+    fun forgetPaymentSms(signature: String) = act { cardBills.forgetPayment(signature) }
+    fun renameCard(key: String, name: String?) = act { cardBills.rename(key, name) }
     fun openMap(t: TxnItem) { t.place?.let { platform.openMap(it.lat, it.lon, t.title) } }
     fun openMap(p: app.piggybank.place.Place, label: String) = platform.openMap(p.lat, p.lon, label)
     fun removePlace(id: Long) = act { places.remove(id) }
@@ -640,6 +721,7 @@ class AppController(
         val manual = bySource["USER"] ?: 0
         val templates = db.smsQueries.selectTemplates().executeAsList().groupingBy { it.verdict }.eachCount()
         val bills = cardBills.bills(today)
+        val tracked = bills.filter { it.status == app.piggybank.cards.CardStatus.TRACKED }
 
         val current = currentMonth()
         val viewed = viewedMonth ?: current
@@ -715,12 +797,25 @@ class AppController(
                     it.kind, it.category_name, it.need_want, it.occurred_at, it.tag_source)
             },
             formats = "${templates["WHITELIST"] ?: 0} allowed · ${templates["BLACKLIST"] ?: 0} blocked · ${templates["PENDING"] ?: 0} not decided yet",
-            cardsDue = bills.filter { it.state == app.piggybank.cards.BillState.OPEN }.map { cardUi(it, home, zone) },
-            cardsHistory = bills.flatMap { b -> listOfNotNull(b.takeIf { it.state != app.piggybank.cards.BillState.OPEN && it.state != app.piggybank.cards.BillState.NO_BILL }) + b.history }
-                .sortedByDescending { it.dueDate }.map { cardUi(it, home, zone) },
-            cardsNoBill = bills.filter { it.state == app.piggybank.cards.BillState.NO_BILL }.map { cardUi(it, home, zone) },
-            cardsAttention = bills.count { it.dueToday || it.overdue },
+            cardsDue = tracked.filter { it.state == app.piggybank.cards.BillState.OPEN }.map { cardUi(it, home, zone) },
+            cardsHistory = tracked.flatMap { b -> listOfNotNull(b.takeIf { it.state != app.piggybank.cards.BillState.OPEN }) + b.history }
+                .sortedByDescending { it.cycleDate }.map { cardUi(it, home, zone) },
+            cardsAttention = tracked.count { it.dueToday || it.overdue },
             cardReminders = cardBills.remindersOn,
+            cardsNew = bills.filter { it.status == app.piggybank.cards.CardStatus.PENDING }.map { cardUi(it, home, zone) },
+            // A new card whose SMS is no longer read as a bill (a fix since it was seen) isn't listed.
+            cardRules = cardBills.cards().filter { r -> r.status != app.piggybank.cards.CardStatus.PENDING || bills.any { it.key == r.key } }.map { r ->
+                CardRuleUi(r.key, r.bank + (r.digits?.let { " ••$it" } ?: ""), r.name, r.status)
+            },
+            cardNudge = tracked.any { it.state == app.piggybank.cards.BillState.OPEN } &&
+                !(cardBills.remindersOn && platform.notificationsAllowed) &&
+                db.appQueries.getSetting(CARD_NUDGE).executeAsOneOrNull() != "1",
+            cardPaymentRules = run {
+                val cards = cardBills.cards()
+                fun label(key: String) = cards.firstOrNull { it.key == key }.let { c -> c?.name ?: (key.substringBefore('|') + " ••" + (c?.digits ?: key.substringAfter('|'))) }
+                cardBills.billRules().map { PaymentRuleUi(it.signature, label(it.cardKey), it.example, bill = true) } +
+                    cardBills.paymentRules().map { PaymentRuleUi(it.signature, label(it.cardKey), it.example) }
+            },
             notificationsAllowed = platform.notificationsAllowed,
         )
     }
@@ -798,6 +893,7 @@ class AppController(
     }
 
     companion object {
+        private const val CARD_NUDGE = "card_reminder_nudge_seen"
         const val REVIEW_FROM = "review_from"
         /** Written by the platform's history import; the same key. */
         const val HISTORY_MONTHS = "history_months"

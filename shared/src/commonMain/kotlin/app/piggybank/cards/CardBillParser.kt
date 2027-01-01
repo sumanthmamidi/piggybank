@@ -11,7 +11,8 @@ data class BillSms(
     val bank: String,
     /** The card's last digits as written: banks mask to 2 ("XX12") or 4 ("X1234"). Null if not written. */
     val digits: String?,
-    val dueDate: LocalDate,
+    /** Null on a statement notice that doesn't say ("your statement has been emailed"). */
+    val dueDate: LocalDate?,
     /** Null when the SMS gives no total. Zero means nothing is due. */
     val totalMinor: Long?,
     val minMinor: Long?,
@@ -19,9 +20,17 @@ data class BillSms(
     /** The SMS as received; filled in by [CardBillService], empty from the parser. */
     val sender: String = "",
     val body: String = "",
-)
+    /** A statement notice's date ("dated 20/08/26", else the day it came): its bill's place when there's no due date. */
+    val statementOn: LocalDate? = null,
+) {
+    /** Which bill of the card this SMS is about: its due date, or for a notice without one, the statement's date. */
+    val cycleDate: LocalDate? get() = dueDate ?: statementOn
+}
 
 /** The bank confirming a payment towards a card bill. */
+/** Sends card bills: [senderKey] is part of the SMS sender ID, [bank] the name the card gets. */
+data class Issuer(val senderKey: String, val bank: String)
+
 data class CardPaymentSms(
     val bank: String, val digits: String?, val amountMinor: Long, val receivedAt: Long,
     val sender: String = "", val body: String = "",
@@ -51,6 +60,9 @@ object CardBillParser {
         Regex("""\bpayment\s+of$AMT(?=[^\n]{0,80}?\bis\s+due)""", I),
     )
     private val billWord = Regex("""\bbill\b""", I)
+    /** "bill for your … Credit Card has been sent to your email", "statement … is generated", "E-statement … mailed". */
+    private val statementReady = Regex("""\b(?:bill|e-?statement|statement)\b[^\n]{0,90}?\b(?:generated|sent|mailed|e-?mailed|ready|available)\b""", I)
+    private val notABill = Regex("""\bOTP\b|one[ -]time password|\bspent\b|\bpurchase|\bdeclined\b|\brefund""", I)
     private val dueToday = Regex("""\bdue\s+today\b""", I)
     private val minimum = Regex("""\bmin(?:imum)?\.?(?:\s+(?:amount|amt))?(?:\s+due)?(?:\s+of)?$AMT""", I)
 
@@ -65,15 +77,24 @@ object CardBillParser {
 
     /** [receivedOn] dates "is due today" reminders, which carry no date of their own. */
     fun bill(sender: String, body: String, receivedOn: LocalDate? = null): BillSms? {
+        val issuer = issuerOf(sender)
         // OneCard-style "Your bill of Rs. 1,250.0 is due today" never says "credit card": the card issuer's sender does.
-        val aboutACard = creditCard.containsMatchIn(body) || (billWord.containsMatchIn(body) && knownIssuer(sender))
+        val aboutACard = creditCard.containsMatchIn(body) || (billWord.containsMatchIn(body) && issuer != null)
         if (!aboutACard || paymentReceived.containsMatchIn(body) && !body.contains("due", ignoreCase = true)) return null
-        val due = dueDate(body) ?: receivedOn?.takeIf { dueToday.containsMatchIn(body) } ?: return null
+        val due = dueDate(body) ?: receivedOn?.takeIf { dueToday.containsMatchIn(body) }
         val totalMinor = total.firstNotNullOfOrNull { p -> p.find(body)?.let { amount(it.groupValues[1]) } }
         val minMinor = minimum.find(body)?.let { amount(it.groupValues[1]) }
-        // A reminder with no amount at all is not a bill we can track ("Pay your outstanding in EMIs").
-        if (totalMinor == null && minMinor == null) return null
-        return BillSms(bankOf(sender, body), digitsOf(body), due, totalMinor, minMinor, receivedAt = 0)
+        if (due != null && (totalMinor != null || minMinor != null)) {
+            return BillSms(bankOf(sender, body), digitsOf(body), due, totalMinor, minMinor, receivedAt = 0)
+        }
+        // No amount or no due date: a bill only if it says the statement is out ("sent to your email ID");
+        // paid once the bank's payment SMS comes. A reminder with no amount ("Pay your outstanding in EMIs") isn't one.
+        // Only from the bank itself: apps like CRED repeat the bank's bill under their own sender.
+        if (issuer == null || !statementReady.containsMatchIn(body) || notABill.containsMatchIn(body)) return null
+        val statementOn = receivedOn?.let { on ->
+            SmsParser.findDates(body).firstOrNull { it <= on && it.toEpochDays() >= on.toEpochDays() - 10 } ?: on
+        }
+        return BillSms(bankOf(sender, body), digitsOf(body), due, null, null, receivedAt = 0, statementOn = statementOn)
     }
 
     fun payment(sender: String, body: String): CardPaymentSms? {
@@ -99,21 +120,26 @@ object CardBillParser {
 
     private fun amount(text: String): Long? = Money.parse(text.trimEnd(',', '.'), Currency.INR)?.minor
 
-    /** Banks send from several sender IDs (SBICRD, MYSBIC): one name per bank so the card matches. */
-    private val banks = listOf(
+    /**
+     * The banks whose SMS PiggyBank reads for card bills.
+     * Banks send from several sender IDs (SBICRD, MYSBIC): one name per bank so the card matches.
+     */
+    val ISSUERS: List<Issuer> = listOf(
         "SBI" to "SBI Card", "HDFC" to "HDFC Bank", "ICICI" to "ICICI Bank", "AXIS" to "Axis Bank",
         "YESB" to "YES BANK", "RBL" to "RBL Bank", "KOTAK" to "Kotak", "IDFC" to "IDFC FIRST", "INDUS" to "IndusInd",
         "AMEX" to "Amex", "AUBANK" to "AU Bank", "ONECRD" to "OneCard", "SCB" to "Standard Chartered", "HSBC" to "HSBC",
         "BOB" to "BOB Card", "CITI" to "Citi",
-    )
+    ).map { (key, bank) -> Issuer(key, bank) }
 
-    /** The sender is a card issuer we know, not a phone or electricity company's bill. */
-    fun knownIssuer(sender: String): Boolean = Signature.senderKey(sender).let { key -> banks.any { key.contains(it.first) } }
+    /** The issuer whose sender key is in this SMS sender ID; the longest key wins ("BOBONE" over "BOB"). */
+    fun issuerOf(sender: String): Issuer? {
+        val key = Signature.senderKey(sender).uppercase()
+        return ISSUERS.filter { it.senderKey.isNotBlank() && key.contains(it.senderKey.uppercase()) }.maxByOrNull { it.senderKey.length }
+    }
 
     fun bankOf(sender: String, body: String = ""): String {
-        val key = Signature.senderKey(sender)
-        banks.firstOrNull { key.contains(it.first) }?.let { return it.second }
-        banks.firstOrNull { body.contains(it.first, ignoreCase = true) && it.first.length >= 3 }?.let { return it.second }
-        return key
+        issuerOf(sender)?.let { return it.bank }
+        ISSUERS.firstOrNull { it.senderKey.length >= 3 && body.contains(it.senderKey, ignoreCase = true) }?.let { return it.bank }
+        return Signature.senderKey(sender)
     }
 }

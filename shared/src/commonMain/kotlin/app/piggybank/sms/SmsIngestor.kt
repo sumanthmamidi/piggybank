@@ -48,11 +48,21 @@ class SmsIngestor(private val db: PiggyDatabase, private val tz: TimeZone) {
     }
 
     private fun ingestOne(sms: IncomingSms, home: Currency): IngestSummary {
-        val parsed = SmsParser.parse(sms.body, home) ?: return IngestSummary(read = 1, notMoney = 1)
+        val parsed = SmsParser.parse(sms.body, home)
 
         val key = Signature.senderKey(sms.sender)
         val stamp = (if (sms.sentAt > 0) sms.sentAt else sms.receivedAt) / 1000
         val hash = Sha256.hex("$key\n${sms.body}\n$stamp")
+        if (parsed == null) {
+            // No money in it, but a card statement notice ("your bill has been sent to your email"):
+            // kept for the Cards page, never a payment.
+            val on = kotlinx.datetime.Instant.fromEpochMilliseconds(sms.receivedAt).toLocalDateTime(tz).date
+            if (app.piggybank.cards.CardBillParser.bill(sms.sender, sms.body, on) == null) return IngestSummary(read = 1, notMoney = 1)
+            if (db.smsQueries.selectIdByHash(hash).executeAsOneOrNull() == null) {
+                db.smsQueries.insertSms(sms.androidId, sms.sender, sms.body, sms.receivedAt, hash, null, "NOT_MONEY")
+            }
+            return IngestSummary(read = 1, notMoney = 1)
+        }
         if (db.smsQueries.selectIdByHash(hash).executeAsOneOrNull() != null) {
             return IngestSummary(read = 1, alreadyStored = 1)
         }

@@ -215,6 +215,21 @@ object SmsParser {
         return hits.minByOrNull { it.first }?.second
     }
 
+    /** Every date written in the SMS, in the order they appear (day-first, as [findDate] reads them). */
+    fun findDates(body: String): List<LocalDate> {
+        val hits = buildList {
+            dmyNumeric.findAll(body).forEach { m -> add(m.range to date(m.groupValues[3], m.groupValues[2].toInt(), m.groupValues[1])) }
+            dmyText.findAll(body).forEach { m ->
+                add(m.range to date(m.groupValues[3], months.indexOf(m.groupValues[2].lowercase()) + 1, m.groupValues[1]))
+            }
+            ymd.findAll(body).forEach { m -> add(m.range to date(m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3])) }
+        }.sortedBy { it.first.first }
+        // Overlapping matches are one date written once.
+        val out = mutableListOf<Pair<IntRange, LocalDate?>>()
+        for (h in hits) if (out.none { it.first.last >= h.first.first }) out += h
+        return out.mapNotNull { it.second }
+    }
+
     private fun date(year: String, month: Int, day: String): LocalDate? {
         val y = year.toInt().let { if (year.length == 2) 2000 + it else it }
         return runCatching { LocalDate(y, month, day.toInt()) }.getOrNull()

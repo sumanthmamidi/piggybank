@@ -24,7 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-enum class SettingsPage(val title: String) { HOME("Settings"), RULES("Rules"), BACKUP("Backup & restore"), PLACES("Save where I paid") }
+enum class SettingsPage(val title: String) { HOME("Settings"), RULES("Rules"), BACKUP("Backup & restore"), PLACES("Save where I paid"), CARDS("Card bill rules") }
 
 /** Settings: a list of entries, each opening its own page. Back goes up one level. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -44,9 +44,12 @@ fun SettingsScreen(page: SettingsPage, s: UiState, c: AppController, onPage: (Se
                 SettingsRow(PiggyIcons.Backup, "Backup & restore",
                     (b.last?.let { "Last backup $it" } ?: "No backup yet") + if (b.driveAccount != null) " · Google Drive on" else "") { onPage(SettingsPage.BACKUP) }
                 SettingsRow(PiggyIcons.Pin, "Save where I paid", if (s.savePlaces) "On" else "Off") { onPage(SettingsPage.PLACES) }
+                SettingsRow(PiggyIcons.Card, "Card bill rules",
+                    "Reminders ${if (s.cardReminders && s.notificationsAllowed) "on" else "off"} · ${s.cardRules.count { it.status == app.piggybank.cards.CardStatus.TRACKED }} cards tracked") { onPage(SettingsPage.CARDS) }
             }
             SettingsPage.BACKUP -> BackupCard(s, c)
             SettingsPage.PLACES -> SavePlacesCard(s, c)
+            SettingsPage.CARDS -> CardRulesCard(s, c)
             SettingsPage.RULES -> Unit
         }
     }

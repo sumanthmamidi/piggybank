@@ -14,8 +14,9 @@ internal class FakePlatform : Platform {
     override fun catchUp(): IngestSummary? = null
     override val placeAccess = PlaceAccess.ALWAYS
     override fun requestPlaceAccess() {}
-    override val notificationsAllowed = true
-    override fun requestNotifications() {}
+    override var notificationsAllowed = true
+    var notificationsRequested = false
+    override fun requestNotifications() { notificationsRequested = true }
     override fun openMap(lat: Double, lon: Double, label: String) { mapsOpened += Triple(lat, lon, label) }
     override fun backUpNow() = "test"
     override fun pickRestore(fromFile: Boolean) {}

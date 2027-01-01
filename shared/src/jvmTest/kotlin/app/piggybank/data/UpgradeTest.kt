@@ -33,4 +33,19 @@ class UpgradeTest {
         createDatabase(driver)
         assertNull(db.placeQueries.selectPlace(1).executeAsOneOrNull())
     }
+
+    /** A database (or a restored backup) from before card rules gets the card tables; an early build's senders table goes. */
+    @Test fun oldDatabaseGetsCardTables() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { PiggyDatabase.Schema.create(it) }
+        driver.execute(null, "DROP TABLE card_rule", 0)
+        driver.execute(null, "DROP TABLE card_payment_sms", 0)
+        driver.execute(null, "DROP TABLE card_bill_sms", 0)
+        driver.execute(null, "CREATE TABLE card_issuer (sender_key TEXT PRIMARY KEY, bank TEXT NOT NULL)", 0)
+        val db = createDatabase(driver)
+        assertEquals(0, db.cardRuleQueries.selectCardRules().executeAsList().size)
+        assertEquals(0, db.cardRuleQueries.selectPaymentSmsRules().executeAsList().size)
+        assertEquals(0, db.cardRuleQueries.selectBillSmsRules().executeAsList().size)
+        val left = driver.executeQuery(null, "SELECT count(*) FROM sqlite_master WHERE name = 'card_issuer'", { c -> c.next(); app.cash.sqldelight.db.QueryResult.Value(c.getLong(0)) }, 0).value
+        assertEquals(0L, left)
+    }
 }

@@ -68,7 +68,7 @@ fun App(controller: AppController, requestedTab: Tab? = null, onTabOpened: () ->
                             icon = {
                                 // A dot on Review while today's payments wait.
                                 // …and on Cards while a bill is due today or overdue.
-                                val badge = (t == Tab.REVIEW && state.queueCount > 0 && !state.dayClosed) ||
+                                val badge = (t == Tab.REVIEW && (state.queueCount > 0 && !state.dayClosed || state.cardsNew.isNotEmpty())) ||
                                     (t == Tab.CARDS && state.cardsAttention > 0)
                                 Box {
                                     PiggyIcon(t.icon, if (selected) Piggy.Ink else Piggy.Muted, 24.dp)
@@ -91,7 +91,7 @@ fun App(controller: AppController, requestedTab: Tab? = null, onTabOpened: () ->
         ) { inner ->
             // consumeWindowInsets: the keyboard's padding then excludes the bottom bar already padded for.
             val m = Modifier.padding(inner).consumeWindowInsets(inner)
-            CompositionLocalProvider(LocalOpenSettings provides { settings = SettingsPage.HOME }) {
+            CompositionLocalProvider(LocalOpenSettings provides { settings = SettingsPage.HOME }, LocalOpenSettingsPage provides { settings = it }) {
                 val page = settings
                 if (page != null) SettingsScreen(page, state, controller, { settings = it }, m)
                 else when (tab) {

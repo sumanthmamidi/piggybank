@@ -7,7 +7,9 @@ class BackupService(private val db: PiggyDatabase) {
 
     fun counts(): Map<String, Long> = db.appQueries.countRows().executeAsOne().let {
         mapOf("txns" to it.txns, "sms" to it.sms, "templates" to it.templates, "rules" to it.rules,
-            "categories" to it.categories, "budgets" to it.budgets, "incomes" to it.incomes)
+            "categories" to it.categories, "budgets" to it.budgets, "incomes" to it.incomes,
+            "cards" to it.cards,
+            "card_payment_sms" to it.card_payment_sms, "card_bill_sms" to it.card_bill_sms)
     }
 
     /** Nightly backup is on unless the user turned it off. */

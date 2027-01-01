@@ -65,7 +65,10 @@ SELECT
   (SELECT count(*) FROM rule) AS rules,
   (SELECT count(*) FROM category) AS categories,
   (SELECT count(*) FROM budget) AS budgets,
-  (SELECT count(*) FROM income) AS incomes;
+  (SELECT count(*) FROM income) AS incomes,
+  (SELECT count(*) FROM card_rule) AS cards,
+  (SELECT count(*) FROM card_payment_sms) AS card_payment_sms,
+  (SELECT count(*) FROM card_bill_sms) AS card_bill_sms;
 
 selectRecentBackups:
 SELECT * FROM backup_log ORDER BY created_at DESC LIMIT ?;

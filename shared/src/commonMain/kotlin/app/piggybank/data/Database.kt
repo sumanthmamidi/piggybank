@@ -50,4 +50,16 @@ internal fun upgradeInPlace(driver: SqlDriver) {
             0,
         )
     }
+
+    // Card bills: which cards the user tracks, and the bill and payment SMS they picked.
+    if (txnColumns.isNotEmpty()) {
+        // An early build let the user edit card senders; that table is gone.
+        driver.execute(null, "DROP TABLE IF EXISTS card_issuer", 0)
+        driver.execute(null, "CREATE TABLE IF NOT EXISTS card_rule (card_key TEXT PRIMARY KEY, bank TEXT NOT NULL, digits TEXT, name TEXT, " +
+            "status TEXT NOT NULL CHECK (status IN ('PENDING', 'TRACKED', 'IGNORED')), first_seen_at INTEGER NOT NULL, decided_at INTEGER)", 0)
+        driver.execute(null, "CREATE TABLE IF NOT EXISTS card_payment_sms (signature TEXT PRIMARY KEY, card_key TEXT NOT NULL, " +
+            "sender_key TEXT NOT NULL, amount_at INTEGER NOT NULL DEFAULT 0, example TEXT NOT NULL, created_at INTEGER NOT NULL)", 0)
+        driver.execute(null, "CREATE TABLE IF NOT EXISTS card_bill_sms (signature TEXT PRIMARY KEY, card_key TEXT NOT NULL, sender_key TEXT NOT NULL, " +
+            "amount_at INTEGER NOT NULL DEFAULT 0, date_at INTEGER NOT NULL DEFAULT 0, example TEXT NOT NULL, created_at INTEGER NOT NULL)", 0)
+    }
 }

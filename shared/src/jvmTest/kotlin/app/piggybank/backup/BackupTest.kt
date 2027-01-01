@@ -76,7 +76,13 @@ class BackupTest {
         Classifier(db, now = { 1_795_200_000_000 }, tz = tz).run()
         val first = db.txnQueries.selectWithDetailsBetween(0, Long.MAX_VALUE).executeAsList().first()
         ReviewService(db, tz) { 1_795_200_000_000 }.tag(listOf(first.id), "SPEND", first.category_id ?: 1, "WANT", remember = true)
+        // Card bill rules: a tracked card with the user's name and an ignored one.
+        val cards = app.piggybank.cards.CardBillService(db, tz)
+        cards.decide("SBI Card|12", app.piggybank.cards.CardStatus.TRACKED, "Travel card", 1_795_200_000_000)
+        cards.decide("HDFC Bank|21", app.piggybank.cards.CardStatus.IGNORED, null, 1_795_200_000_000)
         val counts = BackupService(db).counts()
+        assertEquals(2L, counts["cards"])
+        val rulesBefore = cards.cards()
 
         val snap = File(dir, "snap.db")
         driver.execute(null, "VACUUM INTO '${snap.path}'", 0)
@@ -88,6 +94,8 @@ class BackupTest {
         File(dir, "new.db").writeBytes(restored.db)
         val (_, back) = fileDb(File(dir, "new.db"))
         assertEquals(counts, BackupService(back).counts())
+        val cardsBack = app.piggybank.cards.CardBillService(back, tz)
+        assertEquals(rulesBefore, cardsBack.cards())
         assertEquals(1, back.ruleQueries.selectAll().executeAsList().size)
         assertEquals(1, back.txnQueries.selectWithDetailsBetween(0, Long.MAX_VALUE).executeAsList().count { it.reviewed_at != null })
 
