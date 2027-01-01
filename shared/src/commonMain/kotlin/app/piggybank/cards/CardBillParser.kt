@@ -45,7 +45,7 @@ object CardBillParser {
         Regex("""\btotal(?:\s+(?:amount|amt))?(?:\s+due)?(?:\s+of)?$AMT""", I),
         // OneCard: "Your bill of Rs. 1,250.0 is due today"
         Regex("""\bbill\s+of$AMT""", I),
-        // OneCard: "Please pay Rs.2,009.70 by 04 Jan, 2027"
+        // OneCard: "Please pay Rs.1,480.50 by 04 Jan, 2027"
         Regex("""\bpay$AMT(?=[^\n]{0,20}?\bby\b)""", I),
         // Axis reminder: "Payment of INR 5,120 for Axis Bank Credit Card ... is due on"
         Regex("""\bpayment\s+of$AMT(?=[^\n]{0,80}?\bis\s+due)""", I),
@@ -58,7 +58,7 @@ object CardBillParser {
     private val paymentReceived = Regex("""\bpayment\b[^\n]{0,80}?\b(?:received|credited)\b|\breceived\s+(?:your\s+)?payment\b""", I)
     private val paymentAmount = listOf(
         Regex("""\bpayment\s+of$AMT""", I),
-        // OneCard: "We have received payment against your OneCard for Rs. 2,009.70"
+        // OneCard: "We have received payment against your OneCard for Rs. 1,480.50"
         Regex("""\bpayment\b[^.\n]{0,40}?\bfor$AMT""", I),
     )
     private val notAPayment = Regex("""\bis\s+due\b|\bdue\s+(?:on|by)\b|\bemi\b|reward|cashback|refund|reversal""", I)
