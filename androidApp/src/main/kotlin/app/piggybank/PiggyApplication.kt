@@ -14,6 +14,7 @@ class PiggyApplication : Application() {
         // A restore the user confirmed is swapped in before anything opens the database (J1, J2).
         Backups.applyStagedRestore(this)
         BackupWorker.schedule(this)
+        app.piggybank.cards.BillReminderWorker.schedule(this)
     }
 
     /** One database for the whole app, opened lazily on first use. */

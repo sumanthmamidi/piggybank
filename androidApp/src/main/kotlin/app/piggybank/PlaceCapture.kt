@@ -73,12 +73,12 @@ object PlaceCapture {
         return Pending(result, latch)
     }
 
-    /** Attaches [location] to the payments that just arrived. */
-    fun attach(db: PiggyDatabase, location: Location) {
+    /** Attaches [location] to the payments that just arrived; returns their ids. */
+    fun attach(db: PiggyDatabase, location: Location): List<Long> {
         val fixedAt = System.currentTimeMillis() - ageMs(location)
         val svc = PlaceService(db)
         val home = db.appQueries.getSetting("home_currency").executeAsOneOrNull() ?: "INR"
-        svc.attach(
+        return svc.attach(
             Place(location.latitude, location.longitude, location.accuracy.toDouble().takeIf { location.hasAccuracy() }, fixedAt),
             System.currentTimeMillis(), home,
         )

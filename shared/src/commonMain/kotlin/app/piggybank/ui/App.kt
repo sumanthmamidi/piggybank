@@ -32,17 +32,21 @@ import androidx.compose.ui.unit.dp
 
 enum class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     TODAY("Today", PiggyIcons.Today), REVIEW("Review", PiggyIcons.Review),
-    PAYMENTS("Payments", PiggyIcons.Payments), MONTH("Monthly", PiggyIcons.Monthly),
+    PAYMENTS("Payments", PiggyIcons.Payments), MONTH("Monthly", PiggyIcons.Monthly), CARDS("Cards", PiggyIcons.Card),
 }
 
 /** Review tab sections. */
 object ReviewSection { const val TODAY = 0; const val CATCH_UP = 1; const val SMS = 2 }
 
 @Composable
-fun App(controller: AppController) {
+fun App(controller: AppController, requestedTab: Tab? = null, onTabOpened: () -> Unit = {}) {
     val state = controller.state ?: return
     PiggyTheme {
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+        // A notification asked for a tab (a card bill reminder opens Cards).
+        androidx.compose.runtime.LaunchedEffect(requestedTab) {
+            if (requestedTab != null) { tab = requestedTab; onTabOpened() }
+        }
         var section by rememberSaveable { mutableIntStateOf(ReviewSection.TODAY) }
         val openReview = { s: Int -> section = s; tab = Tab.REVIEW }
         val openMonth = { tab = Tab.MONTH }
@@ -63,7 +67,9 @@ fun App(controller: AppController) {
                             onClick = { settings = null; if (t == Tab.PAYMENTS && tab != Tab.PAYMENTS) paymentsFromMonth = false; tab = t },
                             icon = {
                                 // A dot on Review while today's payments wait.
-                                val badge = t == Tab.REVIEW && state.queueCount > 0 && !state.dayClosed
+                                // …and on Cards while a bill is due today or overdue.
+                                val badge = (t == Tab.REVIEW && state.queueCount > 0 && !state.dayClosed) ||
+                                    (t == Tab.CARDS && state.cardsAttention > 0)
                                 Box {
                                     PiggyIcon(t.icon, if (selected) Piggy.Ink else Piggy.Muted, 24.dp)
                                     if (badge) Box(
@@ -94,6 +100,7 @@ fun App(controller: AppController) {
                     Tab.PAYMENTS -> PaymentsScreen(state, controller, m,
                         onBack = if (paymentsFromMonth) ({ paymentsFromMonth = false; tab = Tab.MONTH }) else null)
                     Tab.MONTH -> MonthScreen(state, controller, m) { f -> openPayments(f, true) }
+                    Tab.CARDS -> CardsScreen(state, controller, m)
                 }
             }
             RestoreDialogs(state, controller)

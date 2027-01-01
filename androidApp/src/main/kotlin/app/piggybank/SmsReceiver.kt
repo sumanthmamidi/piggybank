@@ -28,7 +28,10 @@ class SmsReceiver : BroadcastReceiver() {
                     val s = SmsSync.catchUp(app, app.database) ?: break
                     if (s.read > s.alreadyStored) break
                 }
-                place?.await(9_000 - (System.currentTimeMillis() - started))?.let { PlaceCapture.attach(app.database, it) }
+                val placed = place?.await(9_000 - (System.currentTimeMillis() - started))?.let { PlaceCapture.attach(app.database, it) }
+                // The scan already refreshed the open screen before the place was saved: refresh again so
+                // Review (and Today) show the pin without leaving the screen.
+                if (!placed.isNullOrEmpty()) SmsSync.onChange?.invoke()
             } catch (e: Exception) {
                 Log.w("PiggyBank", "SMS scan after broadcast failed", e)
             } finally {

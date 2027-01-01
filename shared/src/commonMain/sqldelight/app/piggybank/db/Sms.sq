@@ -104,3 +104,7 @@ deleteSms {
     WHERE example_sms_id = :id;
     DELETE FROM sms_raw WHERE id = :id;
 }
+
+-- Card bills: statement, reminder and "payment received" SMS mention a card or a bill (LIKE ignores ASCII case).
+selectCardSms:
+SELECT id, sender, body, received_at FROM sms_raw WHERE body LIKE '%card%' OR body LIKE '%bill%' ORDER BY received_at;

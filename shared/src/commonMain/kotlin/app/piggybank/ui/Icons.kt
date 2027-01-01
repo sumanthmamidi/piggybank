@@ -190,6 +190,13 @@ object PiggyIcons {
         moveTo(4.5f, 14.5f); lineTo(4.5f, 18.5f); lineTo(19.5f, 18.5f); lineTo(19.5f, 14.5f)
     }
 
+    /** Cards: a credit card with its stripe. */
+    val Card = line("card") {
+        roundRect(3f, 5.5f, 21f, 18.5f, 2.5f)
+        moveTo(3f, 10f); lineTo(21f, 10f)
+        moveTo(6.5f, 14.5f); lineTo(10f, 14.5f)
+    }
+
     /** Payment to a person (no category guess). */
     val Warning = line("warning") {
         moveTo(12f, 4f); lineTo(21f, 19.5f); lineTo(3f, 19.5f); close()

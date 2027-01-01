@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -193,17 +195,15 @@ private fun ReviewCard(
             }
         } else g.txns.first().place?.let { p ->
             // Where the phone was when the SMS arrived: often enough to recall an unclear payee.
-            Row(
-                Modifier.fillMaxWidth().background(Piggy.Ground, RoundedCornerShape(10.dp)).clickable { onOpenMap(p) }.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PiggyIcon(PiggyIcons.Pin, Piggy.Accent, 18.dp)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Saved where you paid", color = Piggy.Ink, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    p.accuracyM?.let { Text("Within ${it.toInt()} m", color = Piggy.Muted, fontSize = 12.sp) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { onOpenMap(p) }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    PiggyIcon(PiggyIcons.Pin, Piggy.Accent, 18.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("See the location", color = Piggy.Ink, maxLines = 1)
                 }
-                Text("Open in Maps", color = Piggy.Accent, fontSize = 14.sp)
+                Spacer(Modifier.width(10.dp))
+                Text("Where your phone was when the SMS arrived" + (p.accuracyM?.let { " · within ${it.toInt()} m" } ?: ""),
+                    color = Piggy.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
             }
         }
 

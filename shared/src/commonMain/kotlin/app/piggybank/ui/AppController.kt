@@ -47,6 +47,9 @@ interface Platform {
     val placeAccess: PlaceAccess
     /** Asks for location while open first, then (once that's granted) all the time. */
     fun requestPlaceAccess()
+    /** Bill reminders can be shown (Android 13+ asks the user first). */
+    val notificationsAllowed: Boolean
+    fun requestNotifications()
     /** Hands a point to the phone's maps app; this app never goes online. */
     fun openMap(lat: Double, lon: Double, label: String)
     /** Blocking: writes today's backup; returns where it went, or throws. */
@@ -103,6 +106,34 @@ data class TxnItem(
     /** Payments list: the day heading this row starts, when sorted by time. */
     val dayHeader: String? = null,
 )
+
+/** One card on the Cards page. Amounts and dates already formatted. */
+data class CardBillUi(
+    val key: String,
+    val card: String,
+    /** "Due today", "Overdue by 3 days", "Paid", "Due in 5 days", "No bill SMS yet". */
+    val status: String,
+    val tone: CardTone,
+    val dueLabel: String?,
+    val dueDate: LocalDate?,
+    val total: String?,
+    val minimum: String?,
+    /** "Paid ₹5,000 of ₹12,457" and similar; null when nothing was paid. */
+    val paidLine: String?,
+    val previous: String?,
+    val markedPaid: Boolean,
+    val canMarkPaid: Boolean,
+    val manualDueDay: Int?,
+    val needsDueDay: Boolean,
+    /** "December 2026": the History section groups by the month a bill was due. */
+    val monthLabel: String = "",
+    /** The real SMS, newest first. */
+    val messages: List<BillSmsLine> = emptyList(),
+)
+
+data class BillSmsLine(val label: String, val body: String, val payment: Boolean)
+
+enum class CardTone { OVERDUE, DUE_SOON, OK, QUIET }
 
 data class ReviewTxn(
     val id: Long, val amount: String, val whenLabel: String, val fromLabel: String?, val body: String?,
@@ -216,6 +247,16 @@ data class UiState(
     val ownAccounts: List<String>,
     val duplicates: List<TxnItem>,
     val formats: String,
+    /** Bills not paid yet, soonest first. */
+    val cardsDue: List<CardBillUi> = emptyList(),
+    /** Every other bill, newest due date first: paid, nothing due, or an older one with no payment seen. */
+    val cardsHistory: List<CardBillUi> = emptyList(),
+    /** Cards with no bill SMS and no due day set. */
+    val cardsNoBill: List<CardBillUi> = emptyList(),
+    /** Bills due today or overdue: a dot on the Cards tab. */
+    val cardsAttention: Int = 0,
+    val cardReminders: Boolean = true,
+    val notificationsAllowed: Boolean = true,
 )
 
 /**
@@ -239,6 +280,7 @@ class AppController(
     private val review get() = ReviewService(db, tz())
     private val months = MonthService(db)
     private val places = app.piggybank.place.PlaceService(db)
+    private val cardBills get() = app.piggybank.cards.CardBillService(db, tz())
     private var viewedMonth: YearMonth? = null
 
     fun refresh() = act { }
@@ -452,6 +494,16 @@ class AppController(
     }
 
     fun requestPlaceAccess() = platform.requestPlaceAccess()
+
+    // ---- Card bills ----
+
+    fun markBillPaid(key: String, due: LocalDate, paid: Boolean) = act { cardBills.markPaid(key, due, paid) }
+    fun setCardDueDay(key: String, day: Int?) = act { cardBills.setDueDay(key, day) }
+    fun setCardReminders(on: Boolean) {
+        act { cardBills.remindersOn = on }
+        if (on && !platform.notificationsAllowed) platform.requestNotifications()
+    }
+    fun requestNotifications() = platform.requestNotifications()
     fun openMap(t: TxnItem) { t.place?.let { platform.openMap(it.lat, it.lon, t.title) } }
     fun openMap(p: app.piggybank.place.Place, label: String) = platform.openMap(p.lat, p.lon, label)
     fun removePlace(id: Long) = act { places.remove(id) }
@@ -587,6 +639,7 @@ class AppController(
         val ruled = bySource["RULE"] ?: 0
         val manual = bySource["USER"] ?: 0
         val templates = db.smsQueries.selectTemplates().executeAsList().groupingBy { it.verdict }.eachCount()
+        val bills = cardBills.bills(today)
 
         val current = currentMonth()
         val viewed = viewedMonth ?: current
@@ -662,6 +715,13 @@ class AppController(
                     it.kind, it.category_name, it.need_want, it.occurred_at, it.tag_source)
             },
             formats = "${templates["WHITELIST"] ?: 0} allowed · ${templates["BLACKLIST"] ?: 0} blocked · ${templates["PENDING"] ?: 0} not decided yet",
+            cardsDue = bills.filter { it.state == app.piggybank.cards.BillState.OPEN }.map { cardUi(it, home, zone) },
+            cardsHistory = bills.flatMap { b -> listOfNotNull(b.takeIf { it.state != app.piggybank.cards.BillState.OPEN && it.state != app.piggybank.cards.BillState.NO_BILL }) + b.history }
+                .sortedByDescending { it.dueDate }.map { cardUi(it, home, zone) },
+            cardsNoBill = bills.filter { it.state == app.piggybank.cards.BillState.NO_BILL }.map { cardUi(it, home, zone) },
+            cardsAttention = bills.count { it.dueToday || it.overdue },
+            cardReminders = cardBills.remindersOn,
+            notificationsAllowed = platform.notificationsAllowed,
         )
     }
 

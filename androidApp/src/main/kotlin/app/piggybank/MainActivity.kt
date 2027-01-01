@@ -49,6 +49,36 @@ class MainActivity : ComponentActivity(), Platform {
 
     private val askPlaceBackground = registerForActivityResult(ActivityResultContracts.RequestPermission()) { controller.refresh() }
 
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        // Bills already due today ring now rather than tomorrow at 9.
+        if (ok) lifecycleScope.launch(Dispatchers.IO) { app.piggybank.cards.BillReminderWorker.check(this@MainActivity) }
+        controller.refresh()
+    }
+
+    override val notificationsAllowed: Boolean get() = app.piggybank.cards.BillReminderWorker.allowed(this)
+
+    override fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else openAppSettings()
+    }
+
+    /** A bill reminder was tapped: open the Cards page. */
+    private val requestedTab = androidx.compose.runtime.mutableStateOf<app.piggybank.ui.Tab?>(null)
+
+    private fun readTab(intent: Intent?) {
+        if (intent?.getStringExtra(app.piggybank.cards.BillReminderWorker.EXTRA_TAB) == app.piggybank.cards.BillReminderWorker.TAB_CARDS) {
+            requestedTab.value = app.piggybank.ui.Tab.CARDS
+            intent.removeExtra(app.piggybank.cards.BillReminderWorker.EXTRA_TAB)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readTab(intent)
+    }
+
     private fun askPlaceAlways() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) askPlaceBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
     }
@@ -146,7 +176,8 @@ class MainActivity : ComponentActivity(), Platform {
         val lightBars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
         controller = AppController(db, this, lifecycleScope)
-        setContent { App(controller) }
+        readTab(intent)
+        setContent { App(controller, requestedTab.value) { requestedTab.value = null } }
     }
 
     override fun onResume() {
@@ -155,6 +186,8 @@ class MainActivity : ComponentActivity(), Platform {
         controller.refresh()
         // Catch up on anything missed while closed or after a reboot (A5).
         if (hasSmsPermission() && importDone()) controller.syncNow()
+        // A reminder the 9 AM run missed (phone off, app killed) still shows.
+        lifecycleScope.launch(Dispatchers.IO) { app.piggybank.cards.BillReminderWorker.check(this@MainActivity) }
     }
 
     override fun onPause() {
